@@ -57,11 +57,11 @@ button{font:inherit;font-weight:600;color:#fff;background:#a8552f;border:0;borde
     }
     return give.call(this, shader, text); }; })();
 </script>
-<script src="index.js?v=f89afc105d"></script>
+<script src="index.js?v=87480aef14"></script>
 <script>
-const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":278753000,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":278969336,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const PARTS = ["game00.bin", "game01.bin", "game02.bin", "game03.bin", "game04.bin", "game05.bin", "game06.bin", "game07.bin", "game08.bin", "game09.bin", "game10.bin", "game11.bin", "game12.bin", "game13.bin"];
-const VERSION = 'f89afc105d';
+const VERSION = '87480aef14';
 const start = document.getElementById('start');
 start.innerHTML = '<video id="film" src="title.mp4?v=' + VERSION + '" poster="title.jpg" autoplay muted loop playsinline disablepictureinpicture></video><img id="front" src="front.jpg?v=' + VERSION + '" alt=""><div class="foot"></div>';
 const film = document.getElementById('film'); film.muted = true; film.defaultMuted = true;
@@ -98,7 +98,7 @@ function opening() {
     };
     const moving = () => {
       if (over || document.getElementById('show2')) return;
-      const m = new Image(); m.id = 'show2'; m.onload = () => { uncover(); setTimeout(endShow, 20200); }; m.onerror = () => endShow(); m.src = 'open.webp?v=' + VERSION; show.after(m); show.pause();
+      const m = new Image(); m.id = 'show2'; m.onload = () => { uncover(); setTimeout(endShow, 21950); }; m.onerror = () => endShow(); m.src = 'open.webp?v=' + VERSION; show.after(m); show.pause();
     };
     foot.style.visibility = 'hidden'; foot.before(show);
     show.onplaying = uncover; show.onended = endShow;
