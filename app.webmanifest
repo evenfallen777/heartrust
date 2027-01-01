@@ -1,0 +1,1 @@
+{"name": "Heartrust", "short_name": "Heartrust", "start_url": "./", "display": "fullscreen", "orientation": "landscape", "background_color": "#0b0710", "theme_color": "#0b0710", "icons": [{"src": "icon-180.png", "sizes": "180x180", "type": "image/png"}, {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"}]}

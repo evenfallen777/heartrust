@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Heartrust 3D">
+<meta name="robots" content="noindex">
+<title>Heartrust 3D</title>
+<link rel="manifest" href="app.webmanifest">
+<script>if (!/rich/.test(location.search)) history.replaceState(null, '', location.pathname + '?rich' + location.hash);  // test time: every game starts with plenty of Beats, however the page was opened. Take this line out before the real players come</script>
+<link rel="apple-touch-icon" href="icon-180.png?v=3d">
+<link rel="icon" href="icon-180.png?v=3d">
+<style>
+html,body{margin:0;height:100%;background:#0b0710;overflow:hidden;color:#f3e6d3;font:18px/1.45 -apple-system,Segoe UI,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+#canvas{display:block;outline:none;touch-action:none}
+#start{background:#0b0710 url(title.jpg) 50% 45%/cover no-repeat;justify-content:flex-end;padding-bottom:max(18px,env(safe-area-inset-bottom));text-shadow:0 1px 3px #000,0 0 10px #000}
+#film,#film2{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 45%;pointer-events:none}
+.two{display:flex;gap:14px}
+#start .more{background:#3a2a30e0}
+#start .menu{gap:10px}
+#start .menu button{font-size:17px;padding:10px 20px;white-space:nowrap}
+#start .foot{position:relative;background:radial-gradient(closest-side,#0b0710d8,#0b071000);padding:16px 70px;display:flex;flex-direction:column;align-items:center;gap:10px}
+#start button{font-size:22px;padding:12px 46px;box-shadow:0 2px 14px #000a;border:1px solid #ffcf6a88}
+.over{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;background:#0b0710;padding:16px;box-sizing:border-box}
+h1{margin:0;font-size:40px;letter-spacing:4px;color:#ffcf6a}
+.logo{max-width:min(70vw,440px);max-height:27vh}
+p{margin:0;max-width:560px}
+button{font:inherit;font-weight:600;color:#fff;background:#a8552f;border:0;border-radius:12px;padding:12px 28px}
+#bar{width:280px;height:12px;border-radius:6px;background:#3a2a30;overflow:hidden}
+#fill{height:100%;width:0;background:#ffcf6a}
+#turn{display:none;z-index:9}
+#file{z-index:8;background:#0b0710f0}
+#file label{font-weight:600;background:#a8552f;border-radius:12px;padding:12px 28px}
+#file .no{background:#3a2a30}
+.small{font-size:15px;opacity:.75}
+@media (orientation:portrait) and (pointer:coarse){#turn{display:flex}}
+</style>
+<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="start" class="over"></div>
+<div id="turn" class="over"><img class="logo" src="logo.png" alt="Heartrust"><p>Turn your phone sideways.</p></div>
+<script>
+// The engine first translates every paint in a giant version, for baked light, which this game does not have. It never draws with it.
+// An empty paint takes its place. That saves most of the loading time.
+(() => { const P = WebGL2RenderingContext.prototype, give = P.shaderSource; window.emptied = new WeakSet(); window.emptiedMany = 0;
+  P.shaderSource = function (shader, text) {
+    if (/^#define BASE_PASS/m.test(text) && /^#define USE_RADIANCE_MAP/m.test(text) && !/^#define DISABLE_LIGHTMAP/m.test(text)) {
+      emptied.add(shader); emptiedMany++;
+      text = this.getShaderParameter(shader, this.SHADER_TYPE) === this.VERTEX_SHADER ? '#version 300 es\nvoid main() { gl_Position = vec4(0.0); }' : '#version 300 es\nprecision mediump float; out vec4 c; void main() { c = vec4(0.0); }';
+    }
+    return give.call(this, shader, text); }; })();
+</script>
+<script src="index.js?v=3caf59e7ff"></script>
+<script>
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":278752760,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const PARTS = ["game00.bin", "game01.bin", "game02.bin", "game03.bin", "game04.bin", "game05.bin", "game06.bin", "game07.bin", "game08.bin", "game09.bin", "game10.bin", "game11.bin", "game12.bin", "game13.bin"];
+const VERSION = '3caf59e7ff';
+const start = document.getElementById('start');
+start.innerHTML = '<video id="film" src="title.mp4?v=' + VERSION + '" poster="title.jpg" autoplay muted loop playsinline disablepictureinpicture></video><div class="foot"></div>';
+const film = document.getElementById('film'); film.muted = true; film.defaultMuted = true;
+const roll = () => { if (film.isConnected && film.paused) film.play().catch(() => {}); };
+for (const what of ['touchend', 'click', 'visibilitychange']) document.addEventListener(what, roll, true);
+const say = html => { start.querySelector('.foot').innerHTML = html; };
+// The film comes first, the big game after it. If the phone does not start the video (saving power, slow net), the same film comes as a picture that moves.
+const filmThere = new Promise(ok => {
+  const begun = Date.now();
+  const look = setInterval(() => {
+    if (!film.isConnected) { clearInterval(look); return ok(); }
+    roll();
+    if (!film.paused && film.currentTime > 0.2) { clearInterval(look); document.getElementById('film2')?.remove(); return ok(); }
+    if (Date.now() - begun > 2000 && !document.getElementById('film2')) {
+      const moving = new Image(); moving.id = 'film2'; moving.onload = ok; moving.src = 'title.webp?v=' + VERSION; film.after(moving);
+    }
+    if (Date.now() - begun > 15000) { clearInterval(look); ok(); }
+  }, 250);
+});
+// The phone may still show a page from before. Is there a newer one? Then get it, once, as long as nobody plays.
+(async () => {
+  try {
+    const page = await (await fetch('index.html?now=' + Date.now(), { cache: 'no-store' })).text();
+    const newest = (page.match(/const VERSION = '([^']+)'/) || [])[1];
+    if (newest && newest !== VERSION && !window.gameReady && sessionStorage.getItem('went') !== newest) {
+      sessionStorage.setItem('went', newest);
+      await fetch(location.pathname, { cache: 'reload' });
+      location.reload();
+    }
+  } catch (e) {}
+})();
+
+// The game file is stored in parts. They are kept on the phone, so it only downloads once per version.
+const realFetch = window.fetch.bind(window);
+const coming = {};
+async function part(name) {
+  if (coming[name]) await coming[name];         // it is on its way already
+  const url = name + '?v=' + VERSION;
+  let box = null;
+  try { box = await caches.open('heartrust3d-' + VERSION); const hit = await box.match(url); if (hit) return new Uint8Array(await hit.arrayBuffer()); } catch (e) { box = null; }
+  for (let go = 1; ; go++) {
+    try {
+      const got = await realFetch(url);
+      if (!got.ok) throw new Error(name + ': ' + got.status);
+      const bytes = await got.arrayBuffer();
+      if (box) try { await box.put(url, new Response(bytes.slice(0))); } catch (e) { box = null; }
+      return new Uint8Array(bytes);
+    } catch (e) { if (go === 4) throw e; await new Promise(r => setTimeout(r, 800 * go)); }
+  }
+}
+// The big file already comes while the title is on the screen.
+async function tidy() {
+  try { if (window.caches) for (const old of await caches.keys()) if (old.startsWith('heartrust3d-') && old !== 'heartrust3d-' + VERSION && old !== 'heartrust3d-people') await caches.delete(old); } catch (e) {}
+}
+let asked = false;                              // Play was tapped: from now on the game fetches by itself
+async function ahead() {
+  await tidy();
+  try { await caches.open('heartrust3d-' + VERSION); } catch (e) { return; }
+  for (const name of PARTS) { if (asked) return; const one = part(name).then(() => {}, () => {}); coming[name] = one; await one; delete coming[name]; }
+}
+// Every customer is a small file too, kept on the phone until there is a newer one.
+async function guest(url) {
+  let box = null;
+  try { box = await caches.open('heartrust3d-people'); const hit = await box.match(url); if (hit) return hit; } catch (e) { box = null; }
+  const got = await realFetch(url);
+  if (got.ok && box) try {
+    const name = url.split('?')[0];
+    for (const old of await box.keys()) if (old.url.split('?')[0] === name) await box.delete(old);
+    await box.put(url, got.clone());
+  } catch (e) {}
+  return got;
+}
+window.fetch = (what, options) => {
+  const url = String(what && what.url || what);
+  if (/\/who_\w+\.bin/.test(url)) return guest(url);
+  if (!/index\.pck/.test(url)) return realFetch(what, options);
+  let i = 0;
+  return Promise.resolve(new Response(new ReadableStream({
+    async pull(to) { try { if (i >= PARTS.length) return to.close(); to.enqueue(await part(PARTS[i++])); } catch (e) { to.error(e); } }
+  }, { highWaterMark: 0 }), { status: 200 }));
+};
+
+// An iPhone only allows sound that starts with a tap, and mutes web pages with the silent switch.
+// So the sound is made at the tap on Play, the game gets that same one, and every later tap wakes it again.
+const RealAudio = window.AudioContext || window.webkitAudioContext;
+let sound = null;
+if (RealAudio) window.AudioContext = window.webkitAudioContext = function (options) {
+  if (!sound || sound.state === 'closed') sound = new RealAudio(options);
+  return sound;
+};
+function wake() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}      // like a music app: not muted by the switch
+  if (sound && sound.state !== 'running' && sound.state !== 'closed') sound.resume().catch(() => {});
+}
+for (const what of ['touchend', 'pointerup', 'click', 'keydown']) window.addEventListener(what, wake, true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+window.addEventListener('pageshow', wake);
+function chime() {
+  try {
+    if (!sound) sound = new RealAudio();
+    wake();
+    [660, 990].forEach((tone, i) => {
+      const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime + 0.05 + i * 0.14;
+      o.frequency.value = tone; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      o.connect(g); g.connect(sound.destination); o.start(t); o.stop(t + 0.55);
+    });
+  } catch (e) {}
+}
+
+// A save as a file. The buttons are real ones of the page, because a phone only opens its file box for those.
+function fileBox(html) {
+  const box = document.createElement('div'); box.id = 'file'; box.className = 'over'; box.innerHTML = html + '<button class="no">Back to the game</button>';
+  document.body.append(box); box.querySelector('.no').onclick = () => box.remove(); return box;
+}
+window.heartKeep = (text, name) => {
+  const box = fileBox('<p><b>Back up your save</b></p><p class="small" id="told">Keep this file somewhere safe, like Files or your mail.</p><button id="go">Save the file</button>');
+  box.querySelector('#go').onclick = async () => {
+    const file = new File([text], name, { type: 'text/plain' }), told = box.querySelector('#told');
+    try {
+      if (navigator.maxTouchPoints && navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file] });
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); }
+      told.textContent = 'Done. To load it again: Play, then Load a backup.';
+    } catch (e) { told.textContent = e && e.name === 'AbortError' ? 'Not saved yet.' : 'That did not work: ' + (e && e.message || e); }
+  };
+};
+window.heartFetch = got => {
+  const box = fileBox('<p><b>Load a backup</b></p><p class="small">Pick the Heartrust file you saved.</p><label>Choose the file<input type="file" style="display:none"></label>');
+  box.querySelector('input').onchange = async e => { const f = e.target.files[0]; if (!f) return; const text = f.size < 5e6 ? await f.text() : ''; box.remove(); got(text); };
+};
+
+async function play() {
+  asked = true;
+  chime();
+  say('<p id="what">Loading...</p><div id="bar"><div id="fill"></div></div><p class="small">The first time takes a while. After that it is faster.<br>You should hear two notes now. If not, turn up the volume.</p>');
+  try {
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  } catch (e) {}
+  const missing = Engine.getMissingFeatures({ threads: false });
+  if (missing.length) return say('<p>This browser is too old for the game.</p><p class="small">' + missing.join('<br>') + '</p>');
+  try {
+    await new Engine(CONFIG).startGame({ onProgress(now, all) {
+      if (!all) return;
+      const p = Math.min(100, Math.floor(100 * now / all));
+      if (!document.getElementById('fill')) return;
+      document.getElementById('fill').style.width = p + '%';
+      document.getElementById('what').textContent = p < 100 ? 'Loading ' + p + '%' : 'Starting...';
+    } });
+    const what = document.getElementById('what'); if (what) what.textContent = 'Painting the town...';
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    for (let i = 0; i < 600 && !window.gameReady && !window.gameTitle; i++) await sleep(100);      // the game says when everything is ready
+    while (window.gameTitle && !window.gameReady) {
+      start.style.transition = 'opacity .3s'; start.style.opacity = 1; start.style.pointerEvents = '';
+      say('<div class="two menu"></div><p class="small" id="about"></p>');
+      document.getElementById('about').textContent = gameTitle.about;
+      gameTitle.menu.forEach(([pick, text], i) => {      // Continue, New game, Saves, Settings, Credits
+        const b = document.createElement('button'); b.textContent = text; b.dataset.pick = pick; if (i) b.className = 'more'; else b.id = 'go';
+        b.onclick = () => { window.titlePick = pick; }; start.querySelector('.menu').append(b);
+      });
+      while (!window.titlePick) await sleep(50);
+      const begins = window.titlePick === 1; say('');
+      if (begins) { for (let i = 0; i < 300 && !window.gameReady; i++) await sleep(50); break; }
+      // the list of games is part of the game itself: the title waits out of sight, and comes back after Done
+      while (!window.titleAway && !window.gameReady) await sleep(30);
+      start.style.transition = 'opacity .3s'; start.style.opacity = 0; start.style.pointerEvents = 'none';
+      while (window.titleAway && !window.gameReady) await sleep(50);
+    }
+    start.style.transition = 'opacity .5s'; start.style.opacity = 0; start.style.pointerEvents = 'none'; await sleep(520); film.pause(); film.removeAttribute('src'); film.load(); document.getElementById('film2')?.remove(); start.remove();
+  } catch (e) {
+    say('<p>Something went wrong. Check your internet and try again.</p><p class="small"></p><button onclick="location.reload()">Try again</button>');
+    start.querySelector('.small').textContent = String(e && e.message || e);
+  }
+}
+
+const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (iphone && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches) {
+  say('<p>Put the game on your Home Screen first. Then it fills the whole screen.</p><p><b>Tap Share, then "Add to Home Screen".</b><br>Then open Heartrust 3D from there.</p><button onclick="play()">Just try it here</button><p class="small">A game you start here does not move to the Home Screen.</p>');
+} else {
+  say('<button onclick="play()">Play</button>');
+}
+filmThere.then(ahead);
+</script>
+</body>
+</html>
+

@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Heartrust">
+<meta name="robots" content="noindex">
+<title>Heartrust</title>
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png?v=2">
+<link rel="icon" href="icon-180.png?v=2">
+<style>
+html,body{margin:0;height:100%;background:#0b0710;overflow:hidden;color:#f3e6d3;font:18px/1.45 -apple-system,Segoe UI,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+#canvas{display:block;outline:none;touch-action:none}
+.over{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;background:#0b0710;padding:16px;box-sizing:border-box}
+h1{margin:0;font-size:40px;letter-spacing:4px;color:#ffcf6a}
+.logo{max-width:min(70vw,440px);max-height:27vh}
+p{margin:0;max-width:560px}
+button{font:inherit;font-weight:600;color:#fff;background:#a8552f;border:0;border-radius:12px;padding:12px 28px}
+#bar{width:280px;height:12px;border-radius:6px;background:#3a2a30;overflow:hidden}
+#fill{height:100%;width:0;background:#ffcf6a}
+#turn{display:none;z-index:9}
+#file{z-index:8;background:#0b0710f0}
+#file label{font-weight:600;background:#a8552f;border-radius:12px;padding:12px 28px}
+#file .no{background:#3a2a30}
+.small{font-size:15px;opacity:.75}
+@media (orientation:portrait) and (pointer:coarse){#turn{display:flex}}
+</style>
+<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="start" class="over"></div>
+<div id="turn" class="over"><img class="logo" src="logo.png" alt="Heartrust"><p>Turn your phone sideways.</p></div>
+<script>const Notes = (() => {
+  const RELAYS = ['wss://nos.lol', 'wss://relay.primal.net', 'wss://offchain.pub'];
+  const te = new TextEncoder(), td = new TextDecoder(), hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+  const un = h => Uint8Array.from(h.match(/../g), x => parseInt(x, 16)), b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))), unb = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const join = (...a) => { const out = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { out.set(x, i); i += x.length; } return out; };
+  const S = crypto.subtle, sha = async b => new Uint8Array(await S.digest('SHA-256', b));
+  const P = 2n ** 256n - 2n ** 32n - 977n, N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+  const G = [0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n, 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n];
+  const mod = (a, m = P) => ((a % m) + m) % m, big = b => BigInt('0x' + hex(b)), bytes = n => un(n.toString(16).padStart(64, '0'));
+  const inv = a => { let [x, y, u, v] = [mod(a), P, 1n, 0n]; while (x > 1n) { const q = y / x; [x, y, u, v] = [y - q * x, x, v - q * u, u]; } return mod(u); };
+  const add = (a, b) => { if (!a) return b; if (!b) return a; if (a[0] === b[0] && a[1] !== b[1]) return null;
+    const l = a[0] === b[0] ? mod(3n * a[0] * a[0] * inv(2n * a[1])) : mod((b[1] - a[1]) * inv(b[0] - a[0])); const x = mod(l * l - a[0] - b[0]); return [x, mod(l * (a[0] - x) - a[1])]; };
+  const mul = (k, p = G) => { let r = null; for (; k; k >>= 1n) { if (k & 1n) r = add(r, p); p = add(p, p); } return r; };
+  const tag = async (name, ...m) => { const t = await sha(te.encode(name)); return sha(join(t, t, ...m)); };
+  async function sign(msg, secret, aux) { const d0 = big(secret), p = mul(d0), d = p[1] & 1n ? N - d0 : d0, px = bytes(p[0]);
+    const t = bytes(d ^ big(await tag('BIP0340/aux', aux))), k0 = big(await tag('BIP0340/nonce', t, px, msg)) % N, r = mul(k0), k = r[1] & 1n ? N - k0 : k0, rx = bytes(r[0]);
+    const e = big(await tag('BIP0340/challenge', rx, px, msg)) % N; return { pub: hex(px), sig: hex(join(rx, bytes(mod(k + e * d, N)))) }; }
+  const CURVE = { name: 'ECDH', namedCurve: 'P-256' };
+  const lock = async (secret, open) => S.importKey('raw', await S.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: te.encode('heartrust note') },
+    await S.importKey('raw', await S.deriveBits({ name: 'ECDH', public: open }, secret, 256), 'HKDF', false, ['deriveBits']), 256), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  const askRelay = (url, talk, wait) => new Promise(done => { let ws; const end = v => { clearTimeout(t); try { ws.close(); } catch {} done(v); }, t = setTimeout(() => end(null), wait);
+    try { ws = new WebSocket(url); } catch { return end(null); } ws.onerror = () => end(null); talk(ws, end); });
+  return { RELAYS, drift: 0, sign, un, hex, mul, big,
+    async make(text, inbox, box, from) { const mine = await S.generateKey(CURVE, false, ['deriveBits']), iv = crypto.getRandomValues(new Uint8Array(12));
+      const body = te.encode(JSON.stringify([from, text])); const size = Math.ceil((body.length + 2) / 256) * 256, full = new Uint8Array(size); full[0] = body.length >> 8; full[1] = body.length & 255; full.set(body, 2);   // same sizes, so the length says nothing
+      const key = await lock(mine.privateKey, await S.importKey('raw', unb(inbox), CURVE, false, []));
+      const content = b64(join(new Uint8Array(await S.exportKey('raw', mine.publicKey)), iv, new Uint8Array(await S.encrypt({ name: 'AES-GCM', iv }, key, full))));
+      const secret = crypto.getRandomValues(new Uint8Array(32)), pub = hex(bytes(mul(big(secret))[0])), created_at = Math.floor((Date.now() + this.drift) / 1000) - 20, tags = [['d', 'note'], ['t', box]];
+      const id = await sha(te.encode(JSON.stringify([0, pub, created_at, 30078, tags, content]))), { sig } = await sign(id, secret, crypto.getRandomValues(new Uint8Array(32)));
+      return { id: hex(id), pubkey: pub, created_at, kind: 30078, tags, content, sig }; },
+    async slow(code, salt) { return S.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 1000000 }, await S.importKey('raw', te.encode(code), 'PBKDF2', false, ['deriveKey']), { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); },
+    async open(code, wrap) { try { return await S.importKey('pkcs8', await S.decrypt({ name: 'AES-GCM', iv: unb(wrap.iv) }, await this.slow(code.toLowerCase().trim().replace(/ +/g, ' '), unb(wrap.salt)), unb(wrap.data)), CURVE, false, ['deriveBits']); } catch { return null; } },
+    async clock(page) { try { const r = await fetch(page, { method: 'HEAD', cache: 'no-store' }), d = Date.parse(r.headers.get('date')); if (d) this.drift = d - Date.now(); } catch {} },      // a phone's own clock can be wrong
+    async send(text, inbox, box, from, again) { const e = await this.make(text, inbox, box, from);
+      const said = await Promise.all(RELAYS.map(u => askRelay(u, (ws, end) => { ws.onopen = () => ws.send(JSON.stringify(['EVENT', e])); ws.onmessage = m => { const d = JSON.parse(m.data); if (d[0] === 'OK' && d[1] === e.id) end(d[2] || d[3]); }; }, 8000)));
+      const ok = said.filter(x => x === true).length;
+      if (!ok && !again && said.some(x => /created_at/.test(x))) { this.drift -= 864e5; return this.send(text, inbox, box, from, true); }      // the clock runs ahead: a day back is always fine
+      return { ok, said }; },
+    async read(secret, box, since = 0) { const all = new Map(); let up = 0;
+      await Promise.all(RELAYS.map(u => askRelay(u, (ws, end) => { ws.onopen = () => ws.send(JSON.stringify(['REQ', 'n', { kinds: [30078], '#t': [box], since, limit: 500 }]));
+        ws.onmessage = m => { const d = JSON.parse(m.data); if (d[0] === 'EVENT') all.set(d[2].id, d[2]); if (d[0] === 'EOSE') { up++; end(true); } if (d[0] === 'CLOSED') end(null); }; }, 10000)));
+      const notes = []; for (const e of all.values()) { try { const b = unb(e.content), key = await lock(secret, await S.importKey('raw', b.slice(0, 65), CURVE, false, []));
+        const f = new Uint8Array(await S.decrypt({ name: 'AES-GCM', iv: b.slice(65, 77) }, key, b.slice(77))); const [from, text] = JSON.parse(td.decode(f.slice(2, 2 + f[0] * 256 + f[1]))); notes.push({ id: e.id, at: e.created_at, from: String(from).slice(0, 12), text: String(text).slice(0, 1500) }); } catch {} }
+      return { up, notes: notes.sort((a, b) => b.at - a.at) }; } };
+})();
+
+const INBOX = {"pub":"BJvupBZCubR53J2Sjrdp0mOFNHsis0eRPTAUaDyXSPtYY6WijDoyzRefHwshOJ1qvSaEsOSwVzjV4G8TQW8PoLk=","box":"h0be6dad712770b1a1652","wrap":{"salt":"peCN/fGQePmCvM1pUYcqfQ==","iv":"dil13jG38Txl+pnx","data":"utCvCqQBfhhOf+Koz8cuP6kz256JIc6aZALCej0CeHBh+M9UjY4jJN+Tohew6jdEi5hPn5naf643+UYTlkr75ndK9E1i2ELCjtTKs4o73m19jUvz5Vpwjlevqf9YZbzVy8Vhb8M6tL1PGAb0Xg/EEyP7NUj1qV+M3cTZ4iQtnd6/ArI1e3HTCR1B2OGy0Gvvyo2JVgOfxlsEng=="}};
+
+window.heartnote = () => { document.getElementById('note')?.remove(); Notes.clock(location.href);
+  const make = (kind, words, look) => { const one = document.createElement(kind); one.textContent = words; one.style.cssText = look; return one; };
+  const box = make('div', '', 'position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px;box-sizing:border-box;background:rgba(14,9,14,.95);font:17px sans-serif;color:#fff;text-align:center;touch-action:auto');
+  box.id = 'note';
+  const head = make('div', 'Leave us a note', 'font-size:22px;font-weight:bold;color:#ffcf6a');
+  const say = make('div', "Ideas, bugs, opinions. Only we can read it. Please don't write names or anything private.", 'max-width:640px;font-size:15px;color:#d8cbbf');
+  const text = make('textarea', '', 'width:min(640px,86vw);height:92px;font:17px sans-serif;padding:10px;box-sizing:border-box;border:2px solid #b8843c;border-radius:10px;background:#241a1c;color:#fff;resize:none;user-select:text;-webkit-user-select:text');
+  text.maxLength = 1500; text.placeholder = 'Your note';
+  const row = make('div', '', 'display:flex;gap:16px'), look = 'font:bold 17px sans-serif;padding:11px 28px;border:0;border-radius:12px;color:#fff;background:';
+  const back = make('button', 'Back', look + '#28566a'), send = make('button', 'Send', look + '#b8701c');
+  row.append(back, send); box.append(head, say, text, row);
+  for (const kind of ['keydown', 'keyup', 'keypress', 'touchstart', 'touchmove', 'touchend', 'mousedown', 'mouseup']) box.addEventListener(kind, e => e.stopPropagation());
+  const keep = (name, v) => { try { if (v !== undefined) localStorage.setItem(name, JSON.stringify(v)); return JSON.parse(localStorage.getItem(name)); } catch { return null; } };
+  const player = () => { const r = crypto.getRandomValues(new Uint32Array(2)); return keep('heartrust_player') || keep('heartrust_player', [...r].map(x => String(x % 10000).padStart(4, '0')).join('-')) || 'unknown'; };
+  const inbox = async key => { text.remove(); row.replaceChildren(back); head.textContent = 'The inbox'; say.textContent = 'Looking for notes...';
+    const got = await Notes.read(key, INBOX.box); const gone = keep('heartrust_gone') || { notes: [], players: [] };
+    const list = make('div', '', 'width:min(680px,88vw);flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;text-align:left;touch-action:pan-y');
+    const small = 'font:bold 14px sans-serif;padding:7px 14px;border:0;border-radius:9px;color:#fff;margin:8px 8px 0 0;background:';
+    const show = () => { list.replaceChildren(); const notes = got.notes.filter(n => !gone.notes.includes(n.id) && !gone.players.includes(n.from));
+      say.textContent = !got.up ? "Can't reach the inbox. Are you online?" : notes.length === 1 ? '1 note' : notes.length + ' notes';
+      for (const n of notes) { const card = make('div', '', 'background:#241a1c;border:1px solid #6d5030;border-radius:10px;padding:10px 12px;margin-bottom:8px;white-space:pre-wrap;overflow-wrap:anywhere');
+      card.append(make('div', new Date(n.at * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + '   Player ' + n.from, 'font-size:13px;color:#ffcf8a;margin-bottom:4px'), make('div', n.text, ''));
+        const drop = make('button', 'Remove', small + '#5a4a44'), block = make('button', 'Block player', small + '#8a2f2a');
+        drop.onclick = () => { gone.notes.push(n.id); keep('heartrust_gone', gone); show(); };
+        block.onclick = () => { if (block.textContent !== 'Sure?') { block.textContent = 'Sure?'; return; } gone.players.push(n.from); keep('heartrust_gone', gone); show(); };
+        card.append(drop, block); list.append(card); } };
+    row.before(list); show(); };
+  back.onclick = () => { text.blur(); box.remove(); };
+  let mine = null; try { mine = localStorage.getItem('heartrust_inbox'); } catch {}
+  if (mine) { const open = make('button', 'Inbox', look + '#5a3f7a'); open.onclick = async () => { open.remove(); const k = await Notes.open(mine, INBOX.wrap); if (k) inbox(k); }; row.append(open); }
+  send.onclick = async () => { const words = text.value.trim(); if (!words) { text.focus(); return; }
+    send.disabled = true; send.textContent = 'Sending...';
+    if (/^[a-z]+( +[a-z]+){4}$/i.test(words)) { const k = await Notes.open(words, INBOX.wrap); if (k) { try { localStorage.setItem('heartrust_inbox', words); } catch {} text.blur(); inbox(k); return; } }
+    const { ok } = await Notes.send(words, INBOX.pub, INBOX.box, player());
+    if (ok) { text.blur(); text.remove(); row.replaceChildren(back); head.textContent = 'Thank you!'; say.textContent = 'Your note is in our box.'; back.textContent = 'Back to the game'; }
+    else { say.textContent = "That didn't work. Are you online? Your note is still here."; send.disabled = false; send.textContent = 'Send'; } };
+  document.body.append(box); };
+</script>
+<script src="index.js?v=958bee7018"></script>
+<script>
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":222079808,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const PARTS = ["game00.bin", "game01.bin", "game02.bin", "game03.bin", "game04.bin", "game05.bin", "game06.bin", "game07.bin", "game08.bin", "game09.bin", "game10.bin", "game11.bin"];
+const VERSION = '958bee7018';
+const start = document.getElementById('start');
+const say = html => { start.innerHTML = '<img class="logo" src="logo.png" alt="Heartrust">' + html; };
+
+// The game file is stored in parts. They are kept on the phone, so it only downloads once per version.
+const realFetch = window.fetch.bind(window);
+async function part(name) {
+  const url = name + '?v=' + VERSION;
+  let box = null;
+  try { box = await caches.open('heartrust-' + VERSION); const hit = await box.match(url); if (hit) return new Uint8Array(await hit.arrayBuffer()); } catch (e) { box = null; }
+  for (let go = 1; ; go++) {
+    try {
+      const got = await realFetch(url);
+      if (!got.ok) throw new Error(name + ': ' + got.status);
+      const bytes = await got.arrayBuffer();
+      if (box) try { await box.put(url, new Response(bytes.slice(0))); } catch (e) { box = null; }
+      return new Uint8Array(bytes);
+    } catch (e) { if (go === 4) throw e; await new Promise(r => setTimeout(r, 800 * go)); }
+  }
+}
+window.fetch = (what, options) => {
+  const url = String(what && what.url || what);
+  if (!/index\.pck/.test(url)) return realFetch(what, options);
+  let i = 0;
+  return Promise.resolve(new Response(new ReadableStream({
+    async pull(to) { try { if (i >= PARTS.length) return to.close(); to.enqueue(await part(PARTS[i++])); } catch (e) { to.error(e); } }
+  }, { highWaterMark: 0 }), { status: 200 }));
+};
+
+// An iPhone only allows sound that starts with a tap, and mutes web pages with the silent switch.
+// So the sound is made at the tap on Play, the game gets that same one, and every later tap wakes it again.
+const RealAudio = window.AudioContext || window.webkitAudioContext;
+let sound = null;
+if (RealAudio) window.AudioContext = window.webkitAudioContext = function (options) {
+  if (!sound || sound.state === 'closed') sound = new RealAudio(options);
+  return sound;
+};
+function wake() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}      // like a music app: not muted by the switch
+  if (sound && sound.state !== 'running' && sound.state !== 'closed') sound.resume().catch(() => {});
+}
+for (const what of ['touchend', 'pointerup', 'click', 'keydown']) window.addEventListener(what, wake, true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+window.addEventListener('pageshow', wake);
+function chime() {
+  try {
+    if (!sound) sound = new RealAudio();
+    wake();
+    [660, 990].forEach((tone, i) => {
+      const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime + 0.05 + i * 0.14;
+      o.frequency.value = tone; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      o.connect(g); g.connect(sound.destination); o.start(t); o.stop(t + 0.55);
+    });
+  } catch (e) {}
+}
+
+// A save as a file. The buttons are real ones of the page, because a phone only opens its file box for those.
+function fileBox(html) {
+  const box = document.createElement('div'); box.id = 'file'; box.className = 'over'; box.innerHTML = html + '<button class="no">Back to the game</button>';
+  document.body.append(box); box.querySelector('.no').onclick = () => box.remove(); return box;
+}
+window.heartKeep = (text, name) => {
+  const box = fileBox('<p><b>Back up your save</b></p><p class="small" id="told">Keep this file somewhere safe, like Files or your mail.</p><button id="go">Save the file</button>');
+  box.querySelector('#go').onclick = async () => {
+    const file = new File([text], name, { type: 'text/plain' }), told = box.querySelector('#told');
+    try {
+      if (navigator.maxTouchPoints && navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file] });
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); }
+      told.textContent = 'Done. To load it again: Play, then Load a backup.';
+    } catch (e) { told.textContent = e && e.name === 'AbortError' ? 'Not saved yet.' : 'That did not work: ' + (e && e.message || e); }
+  };
+};
+window.heartFetch = got => {
+  const box = fileBox('<p><b>Load a backup</b></p><p class="small">Pick the Heartrust file you saved.</p><label>Choose the file<input type="file" style="display:none"></label>');
+  box.querySelector('input').onchange = async e => { const f = e.target.files[0]; if (!f) return; const text = f.size < 5e6 ? await f.text() : ''; box.remove(); got(text); };
+};
+
+async function play() {
+  chime();
+  say('<p id="what">Loading...</p><div id="bar"><div id="fill"></div></div><p class="small">The first time takes a while. After that it is faster.<br>You should hear two notes now. If not, turn up the volume.</p>');
+  try {
+    if (window.caches) for (const old of await caches.keys()) if (old.startsWith('heartrust-') && old !== 'heartrust-' + VERSION) await caches.delete(old);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  } catch (e) {}
+  const missing = Engine.getMissingFeatures({ threads: false });
+  if (missing.length) return say('<p>This browser is too old for the game.</p><p class="small">' + missing.join('<br>') + '</p>');
+  try {
+    await new Engine(CONFIG).startGame({ onProgress(now, all) {
+      if (!all) return;
+      const p = Math.min(100, Math.floor(100 * now / all));
+      document.getElementById('fill').style.width = p + '%';
+      document.getElementById('what').textContent = p < 100 ? 'Loading ' + p + '%' : 'Starting...';
+    } });
+    start.remove();
+  } catch (e) {
+    say('<p>Something went wrong. Check your internet and try again.</p><p class="small"></p><button onclick="location.reload()">Try again</button>');
+    start.querySelector('.small').textContent = String(e && e.message || e);
+  }
+}
+
+const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (iphone && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches) {
+  say('<p>Put the game on your Home Screen first. Then it fills the whole screen and keeps your saved game.</p><p><b>Tap Share, then "Add to Home Screen".</b><br>Then open Heartrust from there.</p><button onclick="play()">Just try it here</button><p class="small">A game you start here does not move to the Home Screen.</p>');
+} else {
+  say('<button onclick="play()">Play</button>');
+}
+</script>
+</body>
+</html>
+
