@@ -57,15 +57,17 @@ button{font:inherit;font-weight:600;color:#fff;background:#a8552f;border:0;borde
     }
     return give.call(this, shader, text); }; })();
 </script>
-<script src="index.js?v=a8420379fe"></script>
+<script src="index.js?v=7e4473c9e2"></script>
 <script>
-const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":334466568,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":334472552,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const PARTS = ["game00.bin", "game01.bin", "game02.bin", "game03.bin", "game04.bin", "game05.bin", "game06.bin", "game07.bin", "game08.bin", "game09.bin", "game10.bin", "game11.bin", "game12.bin", "game13.bin", "game14.bin", "game15.bin", "game16.bin"];
-const VERSION = 'a8420379fe';
+const VERSION = '7e4473c9e2';
 const start = document.getElementById('start');
 start.innerHTML = '<video id="film" src="title.mp4?v=' + VERSION + '" poster="title.jpg" autoplay muted loop playsinline disablepictureinpicture></video><img id="front" src="front.jpg?v=' + VERSION + '" alt=""><div class="foot"></div>';
 const film = document.getElementById('film'); film.muted = true; film.defaultMuted = true;
-const roll = () => { if (film.isConnected && film.paused) film.play().catch(() => {}); };
+let still = false;                               // the title film rests: the opening plays, or the game is starting and needs the whole phone
+const rest = () => { still = true; film.pause(); };
+const roll = () => { if (!still && film.isConnected && film.paused) film.play().catch(() => {}); };
 for (const what of ['touchend', 'click', 'visibilitychange']) document.addEventListener(what, roll, true);
 const say = html => { start.querySelector('.foot').innerHTML = html; };
 // The film comes first, the big game after it. If the phone does not start the video (saving power, slow net), the same film comes as a picture that moves.
@@ -108,10 +110,10 @@ window.lofiOver = () => {
 let seen = null, endShow = () => {};
 function opening() {
   return seen = seen || new Promise(done => {
-    const begun = Date.now(), foot = start.querySelector('.foot'); let over = false;
+    const begun = Date.now(), foot = start.querySelector('.foot'); let over = false; rest();
     const uncover = () => document.getElementById('front')?.remove();
     endShow = () => {
-      if (over) return; over = true; lofiIn(1.2); try { film.currentTime = 0; } catch (e) {} roll(); uncover(); foot.style.visibility = '';
+      if (over) return; over = true; still = false; lofiIn(1.2); try { film.currentTime = 0; } catch (e) {} roll(); uncover(); foot.style.visibility = '';
       for (const one of [show, document.getElementById('show2')]) if (one) { one.style.transition = 'opacity .25s'; one.style.opacity = 0; setTimeout(() => one.remove(), 300); }
       const quiet = setInterval(() => { show.volume = Math.max(0, show.volume - 0.15); if (show.volume < 0.05) { clearInterval(quiet); show.pause(); } }, 25); setTimeout(() => show.pause(), 400);
       window.showOver = Date.now() - begun; done();
@@ -145,8 +147,18 @@ function opening() {
 const realFetch = window.fetch.bind(window);
 const coming = {};
 // The files are packed online, and stay packed on the phone: less to load, less to keep.
+// A helper beside the page does the unpacking, so the opening film does not stumble over it. Without a helper the page does it itself.
+let helper = null, askedFor = 0; const asking = {};
+try {
+  helper = new Worker(URL.createObjectURL(new Blob([`onmessage = async e => { const [n, bytes] = e.data; try {
+    const open = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); postMessage([n, open], [open]);
+  } catch (x) { postMessage([n, null]); } }`], { type: 'text/javascript' })));
+  helper.onmessage = e => { const [n, open] = e.data, [yes, no] = asking[n]; delete asking[n]; open ? yes(new Uint8Array(open)) : no(new Error('unpack')); };
+  helper.onerror = () => { helper = null; for (const n in asking) { asking[n][1](new Error('helper')); delete asking[n]; } };
+} catch (e) { helper = null; }
 async function unpack(bytes) {
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
+  if (helper) try { return await new Promise((yes, no) => { const n = ++askedFor; asking[n] = [yes, no]; helper.postMessage([n, bytes]); }); } catch (e) {}
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 }
 async function part(name) {
@@ -259,7 +271,10 @@ async function play() {
   if (missing.length) endShow();
   if (missing.length) return say('<p>This browser is too old for the game.</p><p class="small">' + missing.join('<br>') + '</p>');
   try {
-    await new Engine(CONFIG).startGame({ onProgress(now, all) {
+    // The game loads behind the opening, but it only starts when the opening is over or skipped: starting needs the whole phone, and the film would stumble.
+    const engine = new Engine(CONFIG), begin = engine.start.bind(engine);
+    engine.start = async (...how) => { await seen; rest(); window.startedAt = performance.now(); await new Promise(r => setTimeout(r, 60)); return begin(...how); };
+    await engine.startGame({ onProgress(now, all) {
       if (!all) return;
       const p = Math.min(100, Math.floor(100 * now / all));
       if (!document.getElementById('fill')) return;
@@ -269,7 +284,7 @@ async function play() {
     const what = document.getElementById('what'); if (what) what.textContent = 'Painting the town...';
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     for (let i = 0; i < 600 && !window.gameReady && !window.gameTitle; i++) await sleep(100);      // the game says when everything is ready
-    await seen;
+    await seen; still = false; roll();
     while (window.gameTitle && !window.gameReady) {
       start.style.transition = 'opacity .3s'; start.style.opacity = 1; start.style.pointerEvents = '';
       say('<div class="two menu"></div><p class="small" id="about"></p>');
