@@ -17,7 +17,7 @@
 html,body{margin:0;height:100%;background:#0b0710;overflow:hidden;color:#f3e6d3;font:18px/1.45 -apple-system,Segoe UI,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
 #canvas{display:block;outline:none;touch-action:none}
 #start{background:#0b0710 url(title.jpg) 50% 45%/cover no-repeat;justify-content:flex-end;padding-bottom:max(18px,env(safe-area-inset-bottom));text-shadow:0 1px 3px #000,0 0 10px #000}
-#film,#film2{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 45%;pointer-events:none}
+#film,#film2,#front,#show,#show2{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 45%;pointer-events:none}
 .two{display:flex;gap:14px}
 #start .more{background:#3a2a30e0}
 #start .menu{gap:10px}
@@ -57,13 +57,13 @@ button{font:inherit;font-weight:600;color:#fff;background:#a8552f;border:0;borde
     }
     return give.call(this, shader, text); }; })();
 </script>
-<script src="index.js?v=3caf59e7ff"></script>
+<script src="index.js?v=f89afc105d"></script>
 <script>
-const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":278752760,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":278753000,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const PARTS = ["game00.bin", "game01.bin", "game02.bin", "game03.bin", "game04.bin", "game05.bin", "game06.bin", "game07.bin", "game08.bin", "game09.bin", "game10.bin", "game11.bin", "game12.bin", "game13.bin"];
-const VERSION = '3caf59e7ff';
+const VERSION = 'f89afc105d';
 const start = document.getElementById('start');
-start.innerHTML = '<video id="film" src="title.mp4?v=' + VERSION + '" poster="title.jpg" autoplay muted loop playsinline disablepictureinpicture></video><div class="foot"></div>';
+start.innerHTML = '<video id="film" src="title.mp4?v=' + VERSION + '" poster="title.jpg" autoplay muted loop playsinline disablepictureinpicture></video><img id="front" src="front.jpg?v=' + VERSION + '" alt=""><div class="foot"></div>';
 const film = document.getElementById('film'); film.muted = true; film.defaultMuted = true;
 const roll = () => { if (film.isConnected && film.paused) film.play().catch(() => {}); };
 for (const what of ['touchend', 'click', 'visibilitychange']) document.addEventListener(what, roll, true);
@@ -81,6 +81,33 @@ const filmThere = new Promise(ok => {
     if (Date.now() - begun > 15000) { clearInterval(look); ok(); }
   }, 250);
 });
+// The opening: the clips in the heart, the big H, the name, and into the title. It starts at the tap on Play, so it may have sound, and the game loads behind it.
+// The file is here completely before the tap, so it never stops in the middle. A phone that plays no video gets the same as a picture that moves.
+const show = document.createElement('video'); show.id = 'show'; show.playsInline = true; show.setAttribute('playsinline', ''); show.disablePictureInPicture = true;
+const showThere = fetch('open.mp4?v=' + VERSION).then(r => { if (!r.ok) throw 0; return r.blob(); }).then(b => { show.src = URL.createObjectURL(new Blob([b], { type: 'video/mp4' })); }).catch(() => { show.src = 'open.mp4?v=' + VERSION; });
+let seen = null, endShow = () => {};
+function opening() {
+  return seen = seen || new Promise(done => {
+    const begun = Date.now(), foot = start.querySelector('.foot'); let over = false;
+    const uncover = () => document.getElementById('front')?.remove();
+    endShow = () => {
+      if (over) return; over = true; try { film.currentTime = 0; } catch (e) {} roll(); uncover(); foot.style.visibility = '';
+      for (const one of [show, document.getElementById('show2')]) if (one) { one.style.transition = 'opacity .25s'; one.style.opacity = 0; setTimeout(() => one.remove(), 300); }
+      const quiet = setInterval(() => { show.volume = Math.max(0, show.volume - 0.15); if (show.volume < 0.05) { clearInterval(quiet); show.pause(); } }, 25); setTimeout(() => show.pause(), 400);
+      window.showOver = Date.now() - begun; done();
+    };
+    const moving = () => {
+      if (over || document.getElementById('show2')) return;
+      const m = new Image(); m.id = 'show2'; m.onload = () => { uncover(); setTimeout(endShow, 20200); }; m.onerror = () => endShow(); m.src = 'open.webp?v=' + VERSION; show.after(m); show.pause();
+    };
+    foot.style.visibility = 'hidden'; foot.before(show);
+    show.onplaying = uncover; show.onended = endShow;
+    show.play().catch(() => { show.muted = true; return show.play(); }).catch(moving);
+    setTimeout(() => { if (!over && show.currentTime < 0.1) moving(); }, 2500);
+    setTimeout(endShow, 45000);
+    start.addEventListener('pointerup', () => { if (Date.now() - begun > 800) endShow(); });       // a tap skips it
+  });
+}
 // The phone may still show a page from before. Is there a newer one? Then get it, once, as long as nobody plays.
 (async () => {
   try {
@@ -159,15 +186,10 @@ function wake() {
 for (const what of ['touchend', 'pointerup', 'click', 'keydown']) window.addEventListener(what, wake, true);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
 window.addEventListener('pageshow', wake);
-function chime() {
+function firstSound() {
   try {
     if (!sound) sound = new RealAudio();
     wake();
-    [660, 990].forEach((tone, i) => {
-      const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime + 0.05 + i * 0.14;
-      o.frequency.value = tone; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
-      o.connect(g); g.connect(sound.destination); o.start(t); o.stop(t + 0.55);
-    });
   } catch (e) {}
 }
 
@@ -194,12 +216,14 @@ window.heartFetch = got => {
 
 async function play() {
   asked = true;
-  chime();
-  say('<p id="what">Loading...</p><div id="bar"><div id="fill"></div></div><p class="small">The first time takes a while. After that it is faster.<br>You should hear two notes now. If not, turn up the volume.</p>');
+  firstSound();
+  opening();
+  say('<p id="what">Loading...</p><div id="bar"><div id="fill"></div></div><p class="small">The first time takes a while. After that it is faster.</p>');
   try {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   } catch (e) {}
   const missing = Engine.getMissingFeatures({ threads: false });
+  if (missing.length) endShow();
   if (missing.length) return say('<p>This browser is too old for the game.</p><p class="small">' + missing.join('<br>') + '</p>');
   try {
     await new Engine(CONFIG).startGame({ onProgress(now, all) {
@@ -212,6 +236,7 @@ async function play() {
     const what = document.getElementById('what'); if (what) what.textContent = 'Painting the town...';
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     for (let i = 0; i < 600 && !window.gameReady && !window.gameTitle; i++) await sleep(100);      // the game says when everything is ready
+    await seen;
     while (window.gameTitle && !window.gameReady) {
       start.style.transition = 'opacity .3s'; start.style.opacity = 1; start.style.pointerEvents = '';
       say('<div class="two menu"></div><p class="small" id="about"></p>');
@@ -230,6 +255,7 @@ async function play() {
     }
     start.style.transition = 'opacity .5s'; start.style.opacity = 0; start.style.pointerEvents = 'none'; await sleep(520); film.pause(); film.removeAttribute('src'); film.load(); document.getElementById('film2')?.remove(); start.remove();
   } catch (e) {
+    endShow();
     say('<p>Something went wrong. Check your internet and try again.</p><p class="small"></p><button onclick="location.reload()">Try again</button>');
     start.querySelector('.small').textContent = String(e && e.message || e);
   }
@@ -241,7 +267,7 @@ if (iphone && !navigator.standalone && !matchMedia('(display-mode: standalone)')
 } else {
   say('<button onclick="play()">Play</button>');
 }
-filmThere.then(ahead);
+Promise.all([filmThere, Promise.race([showThere, new Promise(r => setTimeout(r, 20000))])]).then(ahead);
 </script>
 </body>
 </html>
