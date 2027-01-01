@@ -57,11 +57,11 @@ button{font:inherit;font-weight:600;color:#fff;background:#a8552f;border:0;borde
     }
     return give.call(this, shader, text); }; })();
 </script>
-<script src="index.js?v=87480aef14"></script>
+<script src="index.js?v=706439596d"></script>
 <script>
-const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":278969336,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":278970440,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const PARTS = ["game00.bin", "game01.bin", "game02.bin", "game03.bin", "game04.bin", "game05.bin", "game06.bin", "game07.bin", "game08.bin", "game09.bin", "game10.bin", "game11.bin", "game12.bin", "game13.bin"];
-const VERSION = '87480aef14';
+const VERSION = '706439596d';
 const start = document.getElementById('start');
 start.innerHTML = '<video id="film" src="title.mp4?v=' + VERSION + '" poster="title.jpg" autoplay muted loop playsinline disablepictureinpicture></video><img id="front" src="front.jpg?v=' + VERSION + '" alt=""><div class="foot"></div>';
 const film = document.getElementById('film'); film.muted = true; film.defaultMuted = true;
@@ -85,23 +85,43 @@ const filmThere = new Promise(ok => {
 // The file is here completely before the tap, so it never stops in the middle. A phone that plays no video gets the same as a picture that moves.
 const show = document.createElement('video'); show.id = 'show'; show.playsInline = true; show.setAttribute('playsinline', ''); show.disablePictureInPicture = true;
 const showThere = fetch('open.mp4?v=' + VERSION).then(r => { if (!r.ok) throw 0; return r.blob(); }).then(b => { show.src = URL.createObjectURL(new Blob([b], { type: 'video/mp4' })); }).catch(() => { show.src = 'open.mp4?v=' + VERSION; });
+// The song of the title comes up softly under the last chord of the film. It begins here, because the game may still be loading;
+// the game takes it over at the same place (main.gd, take_song) and then this one is thrown away.
+let lofi = null, lofiFrom = 0, lofiGain = null, lofiDone = false;
+const lofiThere = fetch('lofi.m4a?v=' + VERSION).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+async function lofiIn(seconds) {
+  if (lofiFrom) return; lofiFrom = performance.now();
+  try {
+    const data = await lofiThere; if (!data || !sound) return;
+    const song = await new Promise((yes, no) => sound.decodeAudioData(data, yes, no)); if (lofiDone) return;
+    lofi = sound.createBufferSource(); lofi.buffer = song; lofi.loop = true; lofiGain = sound.createGain(); const now = sound.currentTime;
+    lofiGain.gain.setValueAtTime(0.0001, now); lofiGain.gain.linearRampToValueAtTime(0.4, now + seconds); lofi.connect(lofiGain); lofiGain.connect(sound.destination);
+    lofi.start(now, ((performance.now() - lofiFrom) / 1000) % song.duration);
+  } catch (e) {}
+}
+window.lofiAt = () => lofiFrom > 0 ? (performance.now() - lofiFrom) / 1000 % 48 : 0;
+window.lofiOver = () => {
+  const one = lofi, g = lofiGain; lofi = lofiGain = null; lofiDone = true; if (!one) return;
+  const now = sound.currentTime; g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(g.gain.value, now); g.gain.linearRampToValueAtTime(0.0001, now + 1.2);
+  setTimeout(() => { try { one.stop(); one.disconnect(); g.disconnect(); one.buffer = null; } catch (e) {} }, 1400);
+};
 let seen = null, endShow = () => {};
 function opening() {
   return seen = seen || new Promise(done => {
     const begun = Date.now(), foot = start.querySelector('.foot'); let over = false;
     const uncover = () => document.getElementById('front')?.remove();
     endShow = () => {
-      if (over) return; over = true; try { film.currentTime = 0; } catch (e) {} roll(); uncover(); foot.style.visibility = '';
+      if (over) return; over = true; lofiIn(1.2); try { film.currentTime = 0; } catch (e) {} roll(); uncover(); foot.style.visibility = '';
       for (const one of [show, document.getElementById('show2')]) if (one) { one.style.transition = 'opacity .25s'; one.style.opacity = 0; setTimeout(() => one.remove(), 300); }
       const quiet = setInterval(() => { show.volume = Math.max(0, show.volume - 0.15); if (show.volume < 0.05) { clearInterval(quiet); show.pause(); } }, 25); setTimeout(() => show.pause(), 400);
       window.showOver = Date.now() - begun; done();
     };
     const moving = () => {
       if (over || document.getElementById('show2')) return;
-      const m = new Image(); m.id = 'show2'; m.onload = () => { uncover(); setTimeout(endShow, 21950); }; m.onerror = () => endShow(); m.src = 'open.webp?v=' + VERSION; show.after(m); show.pause();
+      const m = new Image(); m.id = 'show2'; m.onload = () => { uncover(); setTimeout(() => lofiIn(2.6), 19900); setTimeout(endShow, 21950); }; m.onerror = () => endShow(); m.src = 'open.webp?v=' + VERSION; show.after(m); show.pause();
     };
     foot.style.visibility = 'hidden'; foot.before(show);
-    show.onplaying = uncover; show.onended = endShow;
+    show.ontimeupdate = () => { if (show.currentTime > 19.8) lofiIn(2.6); }; show.onplaying = uncover; show.onended = endShow;
     show.play().catch(() => { show.muted = true; return show.play(); }).catch(moving);
     setTimeout(() => { if (!over && show.currentTime < 0.1) moving(); }, 2500);
     setTimeout(endShow, 45000);
