@@ -38,9 +38,9 @@ button{font:inherit;font-weight:600;color:#fff;background:#a8552f;border:0;borde
 .small{font-size:15px;opacity:.75}
 @media (orientation:portrait) and (pointer:coarse){#turn{display:flex}}
 </style>
+
 <link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
-
 </head>
 <body>
 <canvas id="canvas" tabindex="0"></canvas>
@@ -57,11 +57,11 @@ button{font:inherit;font-weight:600;color:#fff;background:#a8552f;border:0;borde
     }
     return give.call(this, shader, text); }; })();
 </script>
-<script src="index.js?v=d053a80de5"></script>
+<script src="index.js?v=d053a80de6"></script>
 <script>
 const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":307987612,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const PARTS = ["game00.bin", "game01.bin", "game02.bin", "game03.bin", "game04.bin", "game05.bin", "game06.bin", "game07.bin", "game08.bin", "game09.bin", "game10.bin", "game11.bin", "game12.bin", "game13.bin", "game14.bin", "game15.bin"];
-const VERSION = 'd053a80de5';
+const VERSION = 'd053a80de6';
 const start = document.getElementById('start');
 start.innerHTML = '<video id="film" src="title.mp4?v=' + VERSION + '" poster="title.jpg" autoplay muted loop playsinline disablepictureinpicture></video><img id="front" src="front.jpg?v=' + VERSION + '" alt=""><div class="foot"></div>';
 const film = document.getElementById('film'); film.muted = true; film.defaultMuted = true;
@@ -144,18 +144,23 @@ function opening() {
 // The game file is stored in parts. They are kept on the phone, so it only downloads once per version.
 const realFetch = window.fetch.bind(window);
 const coming = {};
+// The files are packed online, and stay packed on the phone: less to load, less to keep.
+async function unpack(bytes) {
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
 async function part(name) {
   if (coming[name]) await coming[name];         // it is on its way already
   const url = name + '?v=' + VERSION;
   let box = null;
-  try { box = await caches.open('heartrust3d-' + VERSION); const hit = await box.match(url); if (hit) return new Uint8Array(await hit.arrayBuffer()); } catch (e) { box = null; }
+  try { box = await caches.open('heartrust3d-' + VERSION); const hit = await box.match(url); if (hit) return await unpack(new Uint8Array(await hit.arrayBuffer())); } catch (e) { box = null; }
   for (let go = 1; ; go++) {
     try {
       const got = await realFetch(url);
       if (!got.ok) throw new Error(name + ': ' + got.status);
-      const bytes = await got.arrayBuffer();
+      const bytes = await got.arrayBuffer(), open = await unpack(new Uint8Array(bytes));      // broken on the way? Then it throws, and comes again
       if (box) try { await box.put(url, new Response(bytes.slice(0))); } catch (e) { box = null; }
-      return new Uint8Array(bytes);
+      return open;
     } catch (e) { if (go === 4) throw e; await new Promise(r => setTimeout(r, 800 * go)); }
   }
 }
@@ -167,7 +172,14 @@ let asked = false;                              // Play was tapped: from now on 
 async function ahead() {
   await tidy();
   try { await caches.open('heartrust3d-' + VERSION); } catch (e) { return; }
-  for (const name of PARTS) { if (asked) return; const one = part(name).then(() => {}, () => {}); coming[name] = one; await one; delete coming[name]; }
+  for (const name of PARTS) { if (asked) return; const one = bring(name).then(() => {}, () => {}); coming[name] = one; await one; delete coming[name]; }
+}
+// Only into the phone's box, without unpacking it
+async function bring(name) {
+  const url = name + '?v=' + VERSION, box = await caches.open('heartrust3d-' + VERSION);
+  if (await box.match(url)) return;
+  const got = await realFetch(url); if (!got.ok) return;
+  const bytes = await got.arrayBuffer(); await box.put(url, new Response(bytes));
 }
 // Every customer is a small file too, kept on the phone until there is a newer one.
 async function guest(url) {
@@ -183,7 +195,7 @@ async function guest(url) {
 }
 window.fetch = (what, options) => {
   const url = String(what && what.url || what);
-  if (/\/who_\w+\.bin/.test(url)) return guest(url);
+  if (/\/who_\w+\.bin/.test(url)) return guest(url).then(async got => got.ok ? new Response(await unpack(new Uint8Array(await got.arrayBuffer())), { status: 200 }) : got);
   if (!/index\.pck/.test(url)) return realFetch(what, options);
   let i = 0;
   return Promise.resolve(new Response(new ReadableStream({
@@ -243,6 +255,7 @@ async function play() {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   } catch (e) {}
   const missing = Engine.getMissingFeatures({ threads: false });
+  if (!window.DecompressionStream) missing.push('Please update this phone or browser.');
   if (missing.length) endShow();
   if (missing.length) return say('<p>This browser is too old for the game.</p><p class="small">' + missing.join('<br>') + '</p>');
   try {
@@ -291,4 +304,3 @@ Promise.all([filmThere, Promise.race([showThere, new Promise(r => setTimeout(r, 
 </script>
 </body>
 </html>
-
